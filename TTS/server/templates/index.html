@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="description" content="🐸Coqui AI TTS demo server.">
+    <meta name="author" content="🐸Coqui AI TTS">
+
+    <title>TTS engine</title>
+
+    <!-- Bootstrap core CSS -->
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.1.1/css/bootstrap.min.css"
+        integrity="sha384-WskhaSGFgHYWDcbwN70/dfYBj47jz9qbsMId/iRN3ewGhXQFZCSftd1LZCfmhktB" crossorigin="anonymous"
+        rel="stylesheet">
+
+    <!-- Custom styles for this template -->
+    <style>
+        body {
+            padding-top: 54px;
+        }
+
+        @media (min-width: 992px) {
+            body {
+                padding-top: 56px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Navigation -->
+    <!--
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
+      <div class="container">
+        <a class="navbar-brand" href="#">Coqui TTS</a>
+        <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarResponsive" aria-controls="navbarResponsive" aria-expanded="false" aria-label="Toggle navigation">
+          <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarResponsive">
+          <ul class="navbar-nav ml-auto">
+            <li class="nav-item active">
+              <a class="nav-link" href="#">Home
+                <span class="sr-only">(current)</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+    -->
+
+    <!-- Page Content -->
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-12 text-center">
+                <img class="mt-5" src="{{url_for('static', filename='coqui-log-green-TTS.png')}}" align="middle"
+                    width="512" />
+
+                <ul class="list-unstyled">
+                </ul>
+
+                {%if use_gst%}
+                <input value='{"0": 0.1}' id="style_wav" placeholder="style wav (dict or path to wav).." size=45
+                    type="text" name="style_wav"><br /><br />
+                {%endif%}
+
+                {% if unified_voices %}
+                <label>Select Voice:</label>
+                <select id="voice_selector" onchange="updateVoiceSelection(this)"
+                    style="min-width: 200px; padding: 5px;">
+                    <option value="" data-type="">-- Select a Voice --</option>
+                    {% for voice in unified_voices %}
+                    <option value="{{voice.id}}" data-type="{{voice.type}}">
+                        {% if voice.type == 'file' %} 📁 {% else %} 👤 {% endif %}
+                        {{voice.name}}
+                    </option>
+                    {% endfor %}
+                </select>
+                <!-- Hidden inputs for backend compatibility -->
+                <input type="hidden" id="speaker_id" name="speaker_id" value="">
+                <input type="hidden" id="speaker_wav" name="speaker_wav" value="">
+                <br /><br />
+                {% else %}
+                <!-- Fallback if no unified voices (should not happen with XTTS + voices folder) -->
+                {%if use_multi_speaker%}
+                Choose a speaker:
+                <select id="speaker_id" name=speaker_id method="GET" action="/">
+                    {% for speaker_id in speaker_ids %}
+                    <option value="{{speaker_id}}" SELECTED>{{speaker_id}}</option>"
+                    {% endfor %}
+                </select><br /><br />
+                {%endif%}
+                {% endif %}
+
+                <br />
+                <input id="text" placeholder="Type here..." size=45 type="text" name="text" style="width: 60%;">
+                <button id="speak-button" name="speak">Speak</button>
+                <br />
+                <div style="margin-top: 10px; font-size: 0.9em; color: #555;">
+                    <p><strong>💡 Tips for better results:</strong></p>
+                    <ul style="list-style-type: none; padding: 0;">
+                        <li>Use <strong>commas (,)</strong> for short pauses.</li>
+                        <li>Use <strong>periods (.)</strong> or <strong>question marks (?)</strong> for longer pauses.
+                        </li>
+                    </ul>
+                </div>
+                <br /><br />
+
+                <script>
+                    function updateVoiceSelection(select) {
+                        const selectedOption = select.options[select.selectedIndex];
+                        const type = selectedOption.getAttribute('data-type');
+                        const value = selectedOption.value;
+
+                        const speakerIdInput = document.getElementById('speaker_id');
+                        const speakerWavInput = document.getElementById('speaker_wav');
+
+                        if (type === 'file') {
+                            // Cloning mode
+                            speakerWavInput.value = value;
+                            speakerIdInput.value = "";
+                        } else if (type === 'preset') {
+                            // Preset mode
+                            speakerIdInput.value = value;
+                            speakerWavInput.value = "";
+                        } else {
+                            // Reset
+                            speakerIdInput.value = "";
+                            speakerWavInput.value = "";
+                        }
+                        console.log("Voice updated:", { type, value, speaker_id: speakerIdInput.value, speaker_wav: speakerWavInput.value });
+                    }
+                </script>
+
+                {%if use_multi_language%}
+                Choose a language:
+                <select id="language_id" name=language_id method="GET" action="/">
+                    {% for language_id in language_ids %}
+                    <option value="{{language_id}}" SELECTED>{{ lang_map.get(language_id, language_id) }}</option>"
+                    {% endfor %}
+                </select><br /><br />
+                {%endif%}
+
+
+                {%if show_details%}
+                <button id="details-button" onclick="location.href = 'details'" name="model-details">Model
+                    Details</button><br /><br />
+                {%endif%}
+                <audio id="audio" controls autoplay hidden></audio>
+                <p id="message"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap core JavaScript -->
+    <script>
+        function getTextValue(textId) {
+            const container = q(textId)
+            if (container) {
+                return container.value
+            }
+            return ""
+        }
+        function q(selector) { return document.querySelector(selector) }
+        q('#text').focus()
+        function do_tts(e) {
+            const text = q('#text').value
+            const style_wav = getTextValue('#style_wav')
+            const speaker_wav = getTextValue('#speaker_wav')
+            let speaker_id = getTextValue('#speaker_id')
+            if (speaker_wav !== '') {
+                speaker_id = ''
+            }
+            const language_id = getTextValue('#language_id')
+            if (text) {
+                q('#message').textContent = 'Synthesizing...'
+                q('#speak-button').disabled = true
+                q('#audio').hidden = true
+                synthesize(text, speaker_id, style_wav, speaker_wav, language_id)
+            }
+            e.preventDefault()
+            return false
+        }
+        q('#speak-button').addEventListener('click', do_tts)
+        q('#text').addEventListener('keyup', function (e) {
+            if (e.keyCode == 13) { // enter
+                do_tts(e)
+            }
+        })
+        function synthesize(text, speaker_id = "", style_wav = "", speaker_wav = "", language_id = "") {
+            fetch(`/api/tts?text=${encodeURIComponent(text)}&speaker_id=${encodeURIComponent(speaker_id)}&style_wav=${encodeURIComponent(style_wav)}&speaker_wav=${encodeURIComponent(speaker_wav)}&language_id=${encodeURIComponent(language_id)}`, { cache: 'no-cache' })
+                .then(function (res) {
+                    if (!res.ok) throw Error(res.statusText)
+                    return res.blob()
+                }).then(function (blob) {
+                    q('#message').textContent = ''
+                    q('#speak-button').disabled = false
+                    q('#audio').src = URL.createObjectURL(blob)
+                    q('#audio').hidden = false
+                }).catch(function (err) {
+                    q('#message').textContent = 'Error: ' + err.message
+                    q('#speak-button').disabled = false
+                })
+        }
+    </script>
+
+</body>
+
+</html>
